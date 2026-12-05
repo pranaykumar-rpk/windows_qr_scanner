@@ -1,5 +1,5 @@
 import 'package:camera/camera.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 import 'scanner_state.dart';
 import 'windows_qr_scanner_controller.dart';
@@ -36,7 +36,9 @@ class WindowsQrScannerView extends StatelessWidget {
       valueListenable: controller.stateNotifier,
       builder: (context, state, _) {
         if (state.status == WindowsQrScannerStatus.initializing) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(
+            child: Text('Initializing camera...', textAlign: TextAlign.center),
+          );
         }
 
         if (state.status == WindowsQrScannerStatus.error &&
@@ -114,7 +116,7 @@ class _QrScanOverlayPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = Colors.white
+      ..color = const Color(0xFFFFFFFF)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2;
 
