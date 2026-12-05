@@ -127,10 +127,10 @@ void DecodeWorker::workerLoop() {
       activeConfig = config_;
     }
 
-    const auto startTime = std::chrono::steady_clock::now();
+    const auto decodeStart = std::chrono::steady_clock::now();
     DecodeResult result =
         decoder_->decode(workingFrame, activeConfig, cancellation_.token());
-    const auto endTime = std::chrono::steady_clock::now();
+    const auto decodeEnd = std::chrono::steady_clock::now();
 
     framesProcessed_.fetch_add(1, std::memory_order_acq_rel);
 
@@ -141,21 +141,36 @@ void DecodeWorker::workerLoop() {
     }
 
     result.metrics.frameSequenceId = workingFrame.sequenceId;
+    result.metrics.imageWidth = workingFrame.width;
+    result.metrics.imageHeight = workingFrame.height;
+    const double measuredDecodeMs =
+        std::chrono::duration<double, std::milli>(decodeEnd - decodeStart)
+            .count();
     if (result.metrics.decodeTimeMs <= 0.0) {
-      result.metrics.decodeTimeMs =
-          std::chrono::duration<double, std::milli>(endTime - startTime)
-              .count();
+      result.metrics.decodeTimeMs = measuredDecodeMs;
+    }
+    if (result.metrics.qrDecodingMs <= 0.0) {
+      result.metrics.qrDecodingMs = result.metrics.decodeTimeMs;
     }
 
     if (!result.hasCodes()) {
       continue;
     }
 
+    const auto dedupStart = std::chrono::steady_clock::now();
     std::vector<QrCode> filtered;
     {
       std::lock_guard<std::mutex> lock(configMutex_);
       filtered = deduplicator_.filter(result.codes, activeConfig, nowMs());
     }
+    const auto dedupEnd = std::chrono::steady_clock::now();
+    result.metrics.deduplicationMs =
+        std::chrono::duration<double, std::milli>(dedupEnd - dedupStart)
+            .count();
+    result.metrics.totalPipelineMs =
+        result.metrics.cameraAcquisitionMs + result.metrics.frameTransferMs +
+        result.metrics.preprocessingMs + result.metrics.qrDecodingMs +
+        result.metrics.deduplicationMs;
 
     if (filtered.empty()) {
       continue;

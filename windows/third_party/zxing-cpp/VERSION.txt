@@ -1,0 +1,6 @@
+Package: zxing-cpp
+Tag: v2.3.0
+Commit: d6068bcebeb8fd9f0d35a99b00d202be86a14dbe
+Repository: https://github.com/zxing-cpp/zxing-cpp
+License: Apache-2.0
+Vendored Scope: core/ and LICENSE only (zero network downloads required at build time)

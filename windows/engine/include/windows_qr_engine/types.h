@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -28,6 +29,19 @@ enum class DetectionSensitivity {
   High,
 };
 
+/// Controls which image region is scanned first.
+enum class ScanRegionMode {
+  Center,
+  FullFrame,
+  Custom,
+};
+
+/// Binarizer strategy for grayscale-to-binary QR conversion.
+enum class BinarizerMode {
+  LocalAverage,
+  GlobalHistogram,
+};
+
 /// Pixel format of a raw frame buffer.
 enum class PixelFormat {
   Grayscale8,
@@ -36,7 +50,29 @@ enum class PixelFormat {
   Bgra32,
 };
 
-/// A 2D corner coordinate of a detected QR code in frame pixel space.
+/// Normalized [0.0, 1.0] rectangle for custom scan regions.
+struct NormalizedRect {
+  double left = 0.125;
+  double top = 0.125;
+  double width = 0.75;
+  double height = 0.75;
+};
+
+/// Explicit ZXing-C++ configuration knobs used for profile tuning and
+/// controlled A/B benchmarking.
+struct ZxingDecodeOptions {
+  BinarizerMode binarizer = BinarizerMode::LocalAverage;
+  bool tryHarder = false;
+  bool tryRotate = false;
+  bool tryInvert = false;
+  bool tryDownscale = true;
+  bool tryDenoise = false;
+  bool includeMicroQr = false;
+  int32_t downscaleFactor = 3;
+  int32_t downscaleThreshold = 500;
+};
+
+/// A 2D corner coordinate of a detected QR code in full-frame pixel space.
 struct CornerPoint {
   int32_t x = 0;
   int32_t y = 0;
@@ -51,11 +87,26 @@ struct QrCode {
   bool isInverted = false;
 };
 
-/// Per-frame timing and diagnostic metrics emitted alongside decode results.
+/// Granular per-stage timing and diagnostic metrics emitted alongside decode
+/// results so actual bottlenecks can be measured and logged.
 struct DecodeMetrics {
+  double cameraAcquisitionMs = 0.0;
+  double frameTransferMs = 0.0;
+  double preprocessingMs = 0.0;
+  double qrDetectionMs = 0.0;
+  double qrDecodingMs = 0.0;
+  double deduplicationMs = 0.0;
+  double nativeToFlutterMs = 0.0;
   double decodeTimeMs = 0.0;
+  double totalPipelineMs = 0.0;
+
   int32_t stageUsed = -1;
   uint64_t frameSequenceId = 0;
+  int32_t imageWidth = 0;
+  int32_t imageHeight = 0;
+  bool roiUsed = false;
+  int32_t roiWidth = 0;
+  int32_t roiHeight = 0;
   bool cancelled = false;
 };
 
@@ -94,7 +145,16 @@ struct ScannerConfig {
   int64_t duplicateCooldownMs = 2000;
   bool tryInvert = true;
   bool multiQr = false;
+
+  ScanRegionMode regionMode = ScanRegionMode::Center;
   double roiRatio = 0.75;
+  NormalizedRect customRegion{};
+  bool fallbackToFullFrame = true;
+
+  bool useExplicitZxingOptions = false;
+  ZxingDecodeOptions explicitZxingOptions{};
+
+  bool enableDiagnosticLogs = false;
 };
 
 /// Reusable grayscale (8-bit luma) frame container.
@@ -112,7 +172,8 @@ struct PixelFrame {
 
   bool isValid() const noexcept {
     return width > 0 && height > 0 && stride >= width &&
-           data.size() >= static_cast<size_t>(stride) * static_cast<size_t>(height);
+           data.size() >=
+               static_cast<size_t>(stride) * static_cast<size_t>(height);
   }
 
   /// Copies raw luma bytes into this frame, reusing existing capacity when
